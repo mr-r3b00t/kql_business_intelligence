@@ -1,0 +1,28 @@
+EmailEvents
+| where Timestamp > ago(30d)                      // change timeframe as needed
+| where isnotempty(SenderFromAddress) and isnotempty(RecipientEmailAddress)
+| extend
+    SenderRaw    = tostring(SenderFromAddress),
+    RecipientRaw = tostring(RecipientEmailAddress)
+| extend 
+    Sender    = tolower(trim(" ", SenderRaw)),
+    Recipient = tolower(trim(" ", RecipientRaw))
+// Deterministic ordering of the pair using strcmp (no direct string "<" compare)
+| extend
+    User1 = iff(strcmp(Sender, Recipient) <= 0, Sender, Recipient),
+    User2 = iff(strcmp(Sender, Recipient) <= 0, Recipient, Sender)
+| where User1 != User2                              // remove self-emails
+| summarize 
+    TotalEmails          = count(),
+    From_User1_to_User2  = countif(Sender == User1 and Recipient == User2),
+    From_User2_to_User1  = countif(Sender == User2 and Recipient == User1)
+    by User1, User2
+| extend Summary = strcat(
+        User1, " ↔ ", User2, 
+        "  (", User1, " → ", User2, ": ", From_User1_to_User2,
+        " | ", User2, " → ", User1, ": ", From_User2_to_User1, 
+        " | total: ", TotalEmails, ")"
+    )
+| project User1, User2, TotalEmails, 
+          From_User1_to_User2, From_User2_to_User1, Summary
+| order by TotalEmails desc
